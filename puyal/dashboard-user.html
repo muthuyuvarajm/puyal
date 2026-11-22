@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
   <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="js/leaflet-idb-cache.js"></script>
+  <script src="js/gps-accuracy-badge.js"></script>
 </head>
 <body>
 
@@ -424,8 +425,9 @@
           <div class="info-value" id="sos-location">Detecting...</div>
         </div>
         <div class="sos-info-item">
-          <div class="info-label">📐 Coordinates</div>
+          <div class="info-label">📐 Coordinates &amp; GPS Confidence</div>
           <div class="info-value" id="sos-coords">Fetching GPS...</div>
+          <div class="sos-coords-accuracy-slot" id="sos-accuracy-badge" aria-live="polite"></div>
         </div>
         <div class="sos-info-item">
           <div class="info-label">⏱️ Active Since</div>
@@ -1106,6 +1108,9 @@
             ? ` · ${(normalized.speed * 3.6).toFixed(1)} km/h`
             : '';
           sosLocEl.textContent = `● Live GPS ±${normalized.accuracy}m${speedText}`;
+        }
+        if (window.PuyalGpsAccuracy) {
+          window.PuyalGpsAccuracy.updateGpsAccuracyBadge('sos-accuracy-badge', normalized.accuracy, { theme: 'light' });
         }
         pushLiveSosLocation(normalized);
       }
@@ -1848,11 +1853,17 @@
       document.getElementById('sos-time').textContent = new Date().toLocaleTimeString();
       document.getElementById('sos-location').textContent = 'Acquiring high-accuracy GPS...';
       document.getElementById('sos-coords').textContent = 'Fetching GPS...';
+      if (window.PuyalGpsAccuracy) {
+        window.PuyalGpsAccuracy.updateGpsAccuracyBadge('sos-accuracy-badge', null, { theme: 'light' });
+      }
 
       const fallbackCoords = window._currentCoords || (window.getCurrentOrCachedCoords ? window.getCurrentOrCachedCoords() : { latitude: 13.0604, longitude: 80.2496, accuracy: 10 });
       currentCoords = fallbackCoords;
       document.getElementById('sos-coords').textContent = `${fallbackCoords.latitude}, ${fallbackCoords.longitude}`;
       document.getElementById('sos-location').textContent = `● Live GPS ±${fallbackCoords.accuracy || 10}m`;
+      if (window.PuyalGpsAccuracy) {
+        window.PuyalGpsAccuracy.updateGpsAccuracyBadge('sos-accuracy-badge', fallbackCoords.accuracy || 10, { theme: 'light' });
+      }
 
       // 1. Acquire Camera/Mic IN PARALLEL with SOS dispatch for fastest possible stream startup
       const hasMediaDevices = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -2097,7 +2108,10 @@
 
       const lat = currentCoords ? currentCoords.latitude.toFixed(4) : '13.0604';
       const lon = currentCoords ? currentCoords.longitude.toFixed(4) : '80.2496';
-      ctx.fillText(`GPS: ${lat}, ${lon} (±${currentCoords?.accuracy || 8}m)`, 14, h - 30);
+      const hudAcc = currentCoords?.accuracy || 8;
+      const hudScore = window.PuyalGpsAccuracy ? window.PuyalGpsAccuracy.computeGpsAccuracyScore(hudAcc) : null;
+      const hudConfText = hudScore ? ` · ${hudScore.label.toUpperCase()} ${hudScore.score}%` : '';
+      ctx.fillText(`GPS: ${lat}, ${lon} (±${hudAcc}m${hudConfText})`, 14, h - 30);
       ctx.fillText(`SEQ: #${simulatedPacketSeq} · ${w}x${h} @ 30 FPS · AUDIO: ${hasPhysicalAudio ? 'LIVE MIC' : 'TELEMETRY'}`, 14, h - 14);
 
       // Equalizer bars

@@ -1578,7 +1578,7 @@
       '/manifest.webmanifest'
     ];
     try {
-      const staticCache = await caches.open('puyal-static-v18');
+      const staticCache = await caches.open('puyal-static-v19');
       await Promise.allSettled(
         criticalPages.map(async (pagePath) => {
           const hit = await staticCache.match(pagePath, { ignoreSearch: true });
