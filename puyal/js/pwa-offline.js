@@ -1574,10 +1574,11 @@
       '/login-user.html',
       '/login-admin.html',
       '/tactical-3d.html',
+      '/voice-studio.html',
       '/manifest.webmanifest'
     ];
     try {
-      const staticCache = await caches.open('puyal-static-v17');
+      const staticCache = await caches.open('puyal-static-v18');
       await Promise.allSettled(
         criticalPages.map(async (pagePath) => {
           const hit = await staticCache.match(pagePath, { ignoreSearch: true });
@@ -2167,5 +2168,9 @@
       });
     }
     return gridLayer;
+  };
+  window.PuyalPWA = {
+    promptInstall: handleInstallClick,
+    isInstalled: () => isInstalled
   };
 })();

@@ -1,9 +1,9 @@
 // ============================================================================
 // PUYAL AI Assistant & Voice Suite (Online + Offline Emergency Guidance)
 // Integrates:
-// 1. Multi-turn Chatbot (gemini-3.8-flash, gemini-3.1-flash-lite, gemini-4-carbon, gemini-4-argon)
+// 1. Multi-turn Chatbot & Voice Commands (gemini-4-hydrogen, gemini-3.1-flash-lite)
 // 2. Audio Transcription (gemini-3.5-transcribe)
-// 3. Live Voice Conversations (gemini-3.8-live)
+// 3. Neural TTS & Live Voice (gemini-3.8-flash-lite-tts, gemini-3.8-live)
 // ============================================================================
 
 (function () {
@@ -198,6 +198,9 @@
             </div>
           </div>
           <div class="header-right">
+            <a href="voice-studio.html" class="btn-live-voice-chip" style="background: rgba(56,189,248,0.18); color:#7dd3fc; border-color:#38bdf8; text-decoration:none;" title="Open Voice AI, Hardware &amp; Android APK Studio">
+              🎛️ Studio
+            </a>
             <button id="btn-open-live-voice" class="btn-live-voice-chip" title="Launch Gemini 3.8 Live Voice Mode">
               🎙️ Live Voice
             </button>
@@ -209,11 +212,8 @@
         <div class="gemini-model-bar">
           <label for="gemini-model-select">AI MODEL:</label>
           <select id="gemini-model-select" class="gemini-model-select">
-            <option value="gemini-4-hydrogen" selected>Gemini 4 Hydrogen (Maps Grounding)</option>
-            <option value="gemini-3.8-flash">Gemini 3.8 Flash (Balanced)</option>
-            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (High Speed)</option>
-            <option value="gemini-4-argon">Gemini 4 Argon (Tactical Logistics)</option>
-            <option value="gemini-4-carbon">Gemini 4 Carbon (Deep Reasoning)</option>
+            <option value="gemini-4-hydrogen" selected>Gemini 4 Hydrogen (Maps &amp; Voice Suite)</option>
+            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ultra-Fast)</option>
           </select>
         </div>
 
@@ -735,28 +735,55 @@
 
     let reply = null;
     let places = [];
+    const looksLikeModularCmd = /^(hey\s+puyal|turn\s+(on|off)|switch\s+(on|off)|toggle|activate\s+sos|sector\s+status|sound\s+siren|silence\s+siren|shut\s+off|start\s+generator)/i.test(msg);
+
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      try {
-        const res = await fetch('/api/gemini/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: msg,
-            history: chatHistory,
-            model: selectedModel,
-            role: appRole,
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-            useMapsGrounding
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          reply = data.reply || null;
-          places = Array.isArray(data.places) ? data.places : [];
+      if (looksLikeModularCmd) {
+        try {
+          const modRes = await fetch('/api/voice-suite/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ utterance: msg, model: selectedModel })
+          });
+          if (modRes.ok) {
+            const modData = await modRes.json();
+            if (modData && modData.success && modData.reply) {
+              const badge = modData.route === 'hardware_module'
+                ? '🔌 **[Hardware Bridge]** '
+                : modData.route === 'custom_module'
+                  ? '🧩 **[Command Module]** '
+                  : '';
+              reply = `${badge}${modData.reply}`;
+            }
+          }
+        } catch (err) {
+          console.warn('Voice module check skipped:', err);
         }
-      } catch (err) {
-        console.warn('Chat offline fallback activated:', err);
+      }
+
+      if (!reply) {
+        try {
+          const res = await fetch('/api/gemini/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: msg,
+              history: chatHistory,
+              model: selectedModel,
+              role: appRole,
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              useMapsGrounding
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            reply = data.reply || null;
+            places = Array.isArray(data.places) ? data.places : [];
+          }
+        } catch (err) {
+          console.warn('Chat offline fallback activated:', err);
+        }
       }
     }
 

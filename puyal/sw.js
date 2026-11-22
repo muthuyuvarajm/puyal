@@ -4,7 +4,7 @@
 // instantaneously with or without network (website + installed standalone PWA)
 // ============================================================================
 
-const CACHE_VERSION = 'v17';
+const CACHE_VERSION = 'v18';
 const STATIC_CACHE = `puyal-static-${CACHE_VERSION}`;
 const API_CACHE = `puyal-api-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `puyal-runtime-${CACHE_VERSION}`;
@@ -17,6 +17,7 @@ const CORE_ASSETS = [
   '/login-user.html',
   '/login-admin.html',
   '/tactical-3d.html',
+  '/voice-studio.html',
   '/css/styles.css',
   '/js/auth-sync.js',
   '/js/translations.js',
@@ -29,6 +30,7 @@ const CORE_ASSETS = [
   '/js/qrcode.min.js',
   '/js/incident-qr.js',
   '/js/haptic-feedback.js',
+  '/js/voice-studio.js',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/favicon.svg',
@@ -57,6 +59,10 @@ const CACHEABLE_API_PREFIXES = [
   '/api/government/stations',
   '/api/bhashini/languages',
   '/api/maps/config',
+  '/api/voice-suite/models',
+  '/api/voice-suite/modules',
+  '/api/hardware/devices',
+  '/api/apk/config',
   '/api/health'
 ];
 

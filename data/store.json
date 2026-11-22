@@ -6,7 +6,7 @@
       "password": "RapidResponse@1",
       "role": "admin",
       "displayName": "Command Admin",
-      "createdAt": "2026-11-14T06:23:57.290Z"
+      "createdAt": "2026-11-22T10:22:06.991Z"
     },
     {
       "uid": "demo_user_1",
@@ -381,5 +381,214 @@
       "assignedIncidentTitle": null,
       "assignedAt": null
     }
-  ]
+  ],
+  "voice_modules": [
+    {
+      "id": "mod_sos_dispatch",
+      "name": "SOS Emergency Beacon",
+      "slug": "sos_dispatch",
+      "category": "Emergency",
+      "enabled": true,
+      "triggers": [
+        "activate sos",
+        "start sos",
+        "emergency beacon",
+        "send help now"
+      ],
+      "actionType": "puyal_sos",
+      "target": "/api/sos",
+      "responseTemplate": "SOS beacon armed. Haptic pulse engaged and live GPS coordinates queued for Command Center.",
+      "description": "Triggers an instant PUYAL emergency SOS alert and haptic feedback sequence by voice.",
+      "builtin": true
+    },
+    {
+      "id": "mod_sector_status",
+      "name": "Sector Readiness Briefing",
+      "slug": "sector_status",
+      "category": "Operations",
+      "enabled": true,
+      "triggers": [
+        "sector status",
+        "command briefing",
+        "active incidents",
+        "fleet readiness"
+      ],
+      "actionType": "puyal_status",
+      "target": "/api/health",
+      "responseTemplate": "Sector briefing ready: {{incidentsCount}} active incidents, {{activeSosCount}} live SOS feeds, and {{devicesOnline}} hardware modules online.",
+      "description": "Reads live incident counts, active SOS feeds, and connected hardware module telemetry.",
+      "builtin": true
+    },
+    {
+      "id": "mod_perimeter_lights",
+      "name": "Perimeter Floodlights",
+      "slug": "perimeter_lights",
+      "category": "Smart Home / Hardware",
+      "enabled": true,
+      "triggers": [
+        "perimeter lights",
+        "floodlights",
+        "emergency lighting",
+        "beacon lights"
+      ],
+      "actionType": "hardware_control",
+      "target": "hw_perimeter_lights",
+      "responseTemplate": "Perimeter floodlights relay set to {{state}}.",
+      "description": "Controls emergency perimeter smart lights via MQTT/HTTP/Web Serial relay.",
+      "builtin": true
+    },
+    {
+      "id": "mod_siren_alert",
+      "name": "Tactical Siren & PA Horn",
+      "slug": "siren_alert",
+      "category": "Smart Home / Hardware",
+      "enabled": true,
+      "triggers": [
+        "siren",
+        "alarm horn",
+        "evacuation siren",
+        "pa horn"
+      ],
+      "actionType": "hardware_control",
+      "target": "hw_siren_horn",
+      "responseTemplate": "Tactical siren & PA horn switched {{state}}.",
+      "description": "Activates or silences the facility evacuation siren module.",
+      "builtin": true
+    },
+    {
+      "id": "mod_flood_pump",
+      "name": "Flood Sump Pump Relay",
+      "slug": "flood_pump",
+      "category": "Smart Home / Hardware",
+      "enabled": true,
+      "triggers": [
+        "sump pump",
+        "water pump",
+        "drainage pump",
+        "flood pump"
+      ],
+      "actionType": "hardware_control",
+      "target": "hw_sump_pump",
+      "responseTemplate": "Flood sump pump relay switched {{state}}.",
+      "description": "Engages ESP32/Home Assistant sump pump relay during flood alerts.",
+      "builtin": true
+    }
+  ],
+  "hardware_devices": [
+    {
+      "id": "hw_perimeter_lights",
+      "name": "Emergency Perimeter Floodlights",
+      "protocol": "Home Assistant / HTTP",
+      "topicOrEndpoint": "puyal/sector1/lights/perimeter",
+      "webhookUrl": "",
+      "serialCommandOn": "RELAY1:ON",
+      "serialCommandOff": "RELAY1:OFF",
+      "state": "OFF",
+      "zone": "Sector Perimeter",
+      "icon": "💡",
+      "voiceAliases": [
+        "perimeter lights",
+        "floodlights",
+        "emergency lights",
+        "lights"
+      ],
+      "lastUpdated": "2026-11-22T10:24:06.122Z",
+      "lastSource": "dashboard"
+    },
+    {
+      "id": "hw_siren_horn",
+      "name": "Evacuation Siren & PA Horn",
+      "protocol": "MQTT / ESP32 Relay",
+      "topicOrEndpoint": "puyal/sector1/alarm/siren",
+      "webhookUrl": "",
+      "serialCommandOn": "SIREN:ON",
+      "serialCommandOff": "SIREN:OFF",
+      "state": "OFF",
+      "zone": "Command Roof",
+      "icon": "📢",
+      "voiceAliases": [
+        "siren",
+        "alarm",
+        "evacuation siren",
+        "pa horn"
+      ],
+      "lastUpdated": "2026-11-22T10:22:06.984Z"
+    },
+    {
+      "id": "hw_sump_pump",
+      "name": "Flood Sump Pump Controller",
+      "protocol": "ESP32 GPIO / Web Serial",
+      "topicOrEndpoint": "puyal/basement/pump/main",
+      "webhookUrl": "",
+      "serialCommandOn": "PUMP:ON",
+      "serialCommandOff": "PUMP:OFF",
+      "state": "OFF",
+      "zone": "Lower Utility Deck",
+      "icon": "🌊",
+      "voiceAliases": [
+        "sump pump",
+        "water pump",
+        "flood pump",
+        "pump"
+      ],
+      "lastUpdated": "2026-11-22T10:22:06.984Z"
+    },
+    {
+      "id": "hw_backup_gen",
+      "name": "Backup Generator Transfer Switch",
+      "protocol": "Modbus / HTTP Webhook",
+      "topicOrEndpoint": "puyal/power/generator/ats",
+      "webhookUrl": "",
+      "serialCommandOn": "GEN_ATS:ON",
+      "serialCommandOff": "GEN_ATS:OFF",
+      "state": "STANDBY",
+      "zone": "Power Substation",
+      "icon": "⚡",
+      "voiceAliases": [
+        "generator",
+        "backup power",
+        "transfer switch"
+      ],
+      "lastUpdated": "2026-11-22T10:22:06.984Z"
+    },
+    {
+      "id": "hw_ble_beacon",
+      "name": "BLE Rescue Strobe Beacon",
+      "protocol": "Web Bluetooth (BLE)",
+      "topicOrEndpoint": "ble://puyal-rescue-beacon-01",
+      "webhookUrl": "",
+      "serialCommandOn": "BEACON:STROBE",
+      "serialCommandOff": "BEACON:OFF",
+      "state": "OFF",
+      "zone": "Mobile Field Kit",
+      "icon": "📡",
+      "voiceAliases": [
+        "rescue beacon",
+        "strobe",
+        "bluetooth beacon"
+      ],
+      "lastUpdated": "2026-11-22T10:22:06.984Z"
+    }
+  ],
+  "apk_config": {
+    "packageId": "com.puyal.command",
+    "appName": "PUYAL Command",
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "serverUrl": "http://localhost:3000",
+    "permissions": [
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.ACCESS_FINE_LOCATION",
+      "android.permission.ACCESS_COARSE_LOCATION",
+      "android.permission.RECORD_AUDIO",
+      "android.permission.CAMERA",
+      "android.permission.VIBRATE",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.BLUETOOTH_CONNECT",
+      "android.permission.BLUETOOTH_SCAN"
+    ],
+    "themeColor": "#0f172a",
+    "backgroundColor": "#0f172a"
+  }
 }

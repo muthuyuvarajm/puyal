@@ -5,6 +5,20 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { GoogleGenAI } from "@google/genai";
+import {
+  createZipBuffer,
+  normalizeApkConfig,
+  buildAndroidApkProjectFiles,
+  ensureAndroidApkWorkspaceDir
+} from './src/apk-builder.js';
+import {
+  VOICE_MODEL_SUITE,
+  DEFAULT_VOICE_MODULES,
+  DEFAULT_HARDWARE_DEVICES,
+  matchVoiceCommand,
+  buildModularAssistantFiles,
+  detectDesiredPowerState
+} from './src/voice-suite-engine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -437,7 +451,15 @@ const defaultStore = {
   government_stations: defaultStations,
   teams: defaultTeams,
   dispatches: [],
-  emailTokens: []
+  emailTokens: [],
+  voice_modules: DEFAULT_VOICE_MODULES,
+  hardware_devices: DEFAULT_HARDWARE_DEVICES,
+  apk_config: normalizeApkConfig({
+    packageId: 'com.puyal.command',
+    appName: 'PUYAL Command',
+    versionName: '1.0.0',
+    versionCode: 1
+  }, process.env.APP_URL || 'http://localhost:3000')
 };
 
 const SEEDED_TEST_INCIDENT_IDS = new Set([1731195000001, 1731195000002]);
@@ -483,6 +505,20 @@ function loadStore() {
       }
       if (!parsed.teams || parsed.teams.length === 0) {
         parsed.teams = defaultTeams;
+      }
+      if (!Array.isArray(parsed.voice_modules) || parsed.voice_modules.length === 0) {
+        parsed.voice_modules = DEFAULT_VOICE_MODULES;
+      }
+      if (!Array.isArray(parsed.hardware_devices) || parsed.hardware_devices.length === 0) {
+        parsed.hardware_devices = DEFAULT_HARDWARE_DEVICES;
+      }
+      if (!parsed.apk_config) {
+        parsed.apk_config = normalizeApkConfig({
+          packageId: 'com.puyal.command',
+          appName: 'PUYAL Command',
+          versionName: '1.0.0',
+          versionCode: 1
+        }, process.env.APP_URL || 'http://localhost:3000');
       }
       if (!parsed.users) parsed.users = [];
 
@@ -2333,6 +2369,673 @@ app.get(['/favicon.ico', '/favicon.svg', '/logo.svg'], (req, res) => {
   res.sendFile(path.join(puyalDir, 'favicon.svg'), {
     headers: { 'Content-Type': 'image/svg+xml' }
   });
+});
+
+// ----------------------------------------------------------------------------
+// Android APK Packaging, Digital Asset Links (TWA) & Export Bundle APIs
+// ----------------------------------------------------------------------------
+const androidApkDir = path.join(__dirname, 'android-apk');
+try {
+  ensureAndroidApkWorkspaceDir(androidApkDir, store.apk_config || {}, puyalDir);
+} catch (err) {
+  console.warn('Android APK workspace initialization notice:', err.message);
+}
+
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const pkg = (store.apk_config && store.apk_config.packageId) || 'com.puyal.command';
+  const sha256 = (store.apk_config && store.apk_config.sha256Fingerprint) ||
+    '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
+  res.json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: pkg,
+        sha256_cert_fingerprints: [sha256]
+      }
+    }
+  ]);
+});
+
+app.get('/api/apk/config', (req, res) => {
+  const hostOrigin = `${req.protocol}://${req.get('host')}`;
+  const cfg = normalizeApkConfig(
+    {
+      ...(store.apk_config || {}),
+      serverUrl: (store.apk_config && store.apk_config.serverUrl && !store.apk_config.serverUrl.includes('localhost'))
+        ? store.apk_config.serverUrl
+        : hostOrigin
+    },
+    hostOrigin
+  );
+  const { files } = buildAndroidApkProjectFiles(cfg, puyalDir);
+  res.json({
+    success: true,
+    config: cfg,
+    workspacePath: '/android-apk',
+    files: files.map(f => ({
+      path: f.path,
+      size: Buffer.isBuffer(f.content) ? f.content.length : Buffer.byteLength(String(f.content), 'utf8')
+    })),
+    buildCommands: {
+      gradleDebug: './gradlew assembleDebug',
+      gradleRelease: './gradlew assembleRelease',
+      bubblewrapInit: `npx @bubblewrap/cli init --manifest ${cfg.serverUrl}/manifest.webmanifest`,
+      bubblewrapBuild: 'npx @bubblewrap/cli build'
+    }
+  });
+});
+
+app.post('/api/apk/export-bundle', (req, res) => {
+  try {
+    const hostOrigin = `${req.protocol}://${req.get('host')}`;
+    const incoming = req.body || {};
+    const cfg = normalizeApkConfig(incoming, hostOrigin);
+    if (incoming.sha256Fingerprint && typeof incoming.sha256Fingerprint === 'string') {
+      cfg.sha256Fingerprint = incoming.sha256Fingerprint.trim();
+    }
+    store.apk_config = cfg;
+    saveStore(store);
+
+    // Keep on-disk /android-apk synchronized with latest APK config
+    try {
+      ensureAndroidApkWorkspaceDir(androidApkDir, cfg, puyalDir);
+    } catch (e) {}
+
+    const { files } = buildAndroidApkProjectFiles(cfg, puyalDir);
+    const zipEntries = files.map(f => ({
+      path: `puyal-android-apk/${f.path}`,
+      content: f.content
+    }));
+
+    // Optionally bundle the modular voice assistant code inside the APK package export
+    if (incoming.includeVoiceKit) {
+      const kit = buildModularAssistantFiles({
+        runtime: incoming.voiceRuntime || 'python',
+        projectName: 'puyal-voice-assistant',
+        puyalServerUrl: cfg.serverUrl,
+        modules: store.voice_modules,
+        devices: store.hardware_devices,
+        includeHardware: true
+      });
+      for (const vf of kit.files) {
+        zipEntries.push({
+          path: `puyal-android-apk/voice-assistant-${kit.runtime}/${vf.path}`,
+          content: vf.content
+        });
+      }
+    }
+
+    const zipBuf = createZipBuffer(zipEntries);
+    const safeFileName = `${cfg.packageId.replace(/[^a-z0-9._-]/gi, '_')}-android-apk-project.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    res.setHeader('Content-Length', String(zipBuf.length));
+    return res.send(zipBuf);
+  } catch (err) {
+    console.error('APK export bundle error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to build APK bundle' });
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Voice AI Assistant & Model Suite + Custom Command Modules API
+// ----------------------------------------------------------------------------
+app.get('/api/voice-suite/models', (req, res) => {
+  res.json({
+    success: true,
+    models: VOICE_MODEL_SUITE,
+    apiKeyConfigured: Boolean(ai && process.env.GEMINI_API_KEY)
+  });
+});
+
+app.get('/api/voice-suite/modules', (req, res) => {
+  res.json({
+    success: true,
+    modules: store.voice_modules || []
+  });
+});
+
+app.post('/api/voice-suite/modules', (req, res) => {
+  const { name, category = 'Custom', triggers, actionType = 'ai_prompt', target = '', responseTemplate = '', description = '' } = req.body || {};
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ success: false, error: 'Module name is required.' });
+  }
+
+  const triggerList = Array.isArray(triggers)
+    ? triggers.map(t => String(t).trim()).filter(Boolean)
+    : String(triggers || '').split(',').map(t => t.trim()).filter(Boolean);
+
+  if (triggerList.length === 0) {
+    return res.status(400).json({ success: false, error: 'At least one voice trigger phrase is required.' });
+  }
+
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `mod_${Date.now()}`;
+  const newMod = {
+    id: `mod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: name.trim(),
+    slug,
+    category: String(category || 'Custom').trim(),
+    enabled: true,
+    triggers: triggerList,
+    actionType: ['puyal_sos', 'puyal_status', 'hardware_control', 'webhook', 'ai_prompt'].includes(actionType) ? actionType : 'ai_prompt',
+    target: String(target || '').trim(),
+    responseTemplate: String(responseTemplate || `Executed ${name.trim()} command module.`).trim(),
+    description: String(description || `Custom PUYAL command module for "${triggerList[0]}".`).trim(),
+    builtin: false,
+    createdAt: new Date().toISOString()
+  };
+
+  store.voice_modules = [newMod, ...(store.voice_modules || [])];
+  saveStore(store);
+  broadcast('VOICE_MODULE_UPDATED', { action: 'created', module: newMod });
+  res.status(201).json({ success: true, module: newMod });
+});
+
+app.patch('/api/voice-suite/modules/:id', (req, res) => {
+  const id = String(req.params.id);
+  const mod = (store.voice_modules || []).find(m => String(m.id) === id);
+  if (!mod) {
+    return res.status(404).json({ success: false, error: 'Command module not found.' });
+  }
+  const { enabled, name, triggers, target, responseTemplate, description } = req.body || {};
+  if (typeof enabled === 'boolean') mod.enabled = enabled;
+  if (typeof name === 'string' && name.trim()) mod.name = name.trim();
+  if (triggers !== undefined) {
+    const parsed = Array.isArray(triggers)
+      ? triggers.map(t => String(t).trim()).filter(Boolean)
+      : String(triggers).split(',').map(t => t.trim()).filter(Boolean);
+    if (parsed.length > 0) mod.triggers = parsed;
+  }
+  if (typeof target === 'string') mod.target = target.trim();
+  if (typeof responseTemplate === 'string') mod.responseTemplate = responseTemplate.trim();
+  if (typeof description === 'string') mod.description = description.trim();
+  saveStore(store);
+  broadcast('VOICE_MODULE_UPDATED', { action: 'updated', module: mod });
+  res.json({ success: true, module: mod });
+});
+
+app.delete('/api/voice-suite/modules/:id', (req, res) => {
+  const id = String(req.params.id);
+  const before = (store.voice_modules || []).length;
+  store.voice_modules = (store.voice_modules || []).filter(m => String(m.id) !== id);
+  if (store.voice_modules.length === before) {
+    return res.status(404).json({ success: false, error: 'Command module not found.' });
+  }
+  saveStore(store);
+  broadcast('VOICE_MODULE_UPDATED', { action: 'deleted', id });
+  res.json({ success: true, deletedId: id });
+});
+
+async function executeHardwareStateChange(device, desiredState, source = 'manual') {
+  const nextState = desiredState === 'TOGGLE'
+    ? (device.state === 'ON' ? 'OFF' : 'ON')
+    : String(desiredState || 'ON').toUpperCase();
+
+  device.state = nextState;
+  device.lastUpdated = new Date().toISOString();
+  device.lastSource = source;
+  saveStore(store);
+
+  let webhookResult = null;
+  if (device.webhookUrl && /^https?:\/\//i.test(device.webhookUrl)) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(device.webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deviceId: device.id,
+          name: device.name,
+          topic: device.topicOrEndpoint,
+          state: nextState,
+          source,
+          timestamp: device.lastUpdated
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      webhookResult = { ok: resp.ok, status: resp.status };
+    } catch (err) {
+      webhookResult = { ok: false, error: err.message };
+    }
+  }
+
+  broadcast('HARDWARE_STATE_UPDATED', { device, webhookResult });
+  return {
+    device,
+    serialPayload: nextState === 'ON' ? (device.serialCommandOn || 'RELAY:ON') : (device.serialCommandOff || 'RELAY:OFF'),
+    webhookResult
+  };
+}
+
+app.post('/api/voice-suite/execute', async (req, res) => {
+  const { utterance, model = 'gemini-4-hydrogen', wakeWord = 'hey puyal', language = 'en' } = req.body || {};
+  if (!utterance || typeof utterance !== 'string' || !utterance.trim()) {
+    return res.status(400).json({ success: false, error: 'Voice command utterance is required.' });
+  }
+
+  let cleaned = utterance.trim();
+  const safeWake = String(wakeWord || '').trim().toLowerCase();
+  if (safeWake && cleaned.toLowerCase().startsWith(safeWake)) {
+    cleaned = cleaned.slice(safeWake.length).replace(/^[,:\s]+/, '') || cleaned;
+  }
+
+  const matched = matchVoiceCommand(cleaned, store.voice_modules || [], store.hardware_devices || []);
+
+  if (matched) {
+    if (matched.kind === 'hardware') {
+      const hwResult = await executeHardwareStateChange(matched.device, matched.desiredState, 'voice-assistant');
+      return res.json({
+        success: true,
+        route: 'hardware_module',
+        matchedTrigger: matched.matchedTrigger,
+        device: hwResult.device,
+        serialPayload: hwResult.serialPayload,
+        webhookResult: hwResult.webhookResult,
+        reply: `${hwResult.device.name} switched to ${hwResult.device.state}.`,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    const mod = matched.module;
+    if (mod.actionType === 'hardware_control') {
+      const targetDev = (store.hardware_devices || []).find(
+        d => d.id === mod.target || d.name.toLowerCase() === String(mod.target || '').toLowerCase()
+      );
+      if (targetDev) {
+        const hwResult = await executeHardwareStateChange(targetDev, matched.desiredState, `module:${mod.slug}`);
+        const spoken = (mod.responseTemplate || '{{name}} switched {{state}}.')
+          .replace(/\{\{state\}\}/g, hwResult.device.state)
+          .replace(/\{\{name\}\}/g, hwResult.device.name);
+        return res.json({
+          success: true,
+          route: 'custom_module',
+          module: mod,
+          matchedTrigger: matched.matchedTrigger,
+          device: hwResult.device,
+          serialPayload: hwResult.serialPayload,
+          webhookResult: hwResult.webhookResult,
+          reply: spoken,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
+
+    if (mod.actionType === 'puyal_status') {
+      const incidentsCount = (store.incidents || []).length;
+      const activeSosCount = (store.sos_alerts || []).filter(s => s.active).length;
+      const devicesOnline = (store.hardware_devices || []).length;
+      const spoken = (mod.responseTemplate || 'PUYAL status: {{incidentsCount}} incidents, {{activeSosCount}} active SOS.')
+        .replace(/\{\{incidentsCount\}\}/g, String(incidentsCount))
+        .replace(/\{\{activeSosCount\}\}/g, String(activeSosCount))
+        .replace(/\{\{devicesOnline\}\}/g, String(devicesOnline));
+      return res.json({
+        success: true,
+        route: 'custom_module',
+        module: mod,
+        matchedTrigger: matched.matchedTrigger,
+        reply: spoken,
+        telemetry: { incidentsCount, activeSosCount, devicesOnline },
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    if (mod.actionType === 'puyal_sos') {
+      return res.json({
+        success: true,
+        route: 'custom_module',
+        module: mod,
+        matchedTrigger: matched.matchedTrigger,
+        clientAction: 'TRIGGER_SOS',
+        reply: mod.responseTemplate || 'SOS beacon armed and haptic alert activated.',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    if (mod.actionType === 'webhook' && mod.target && /^https?:\/\//i.test(mod.target)) {
+      let webhookResult = null;
+      try {
+        const resp = await fetch(mod.target, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ module: mod.slug, utterance: cleaned, timestamp: new Date().toISOString() })
+        });
+        webhookResult = { ok: resp.ok, status: resp.status };
+      } catch (err) {
+        webhookResult = { ok: false, error: err.message };
+      }
+      return res.json({
+        success: true,
+        route: 'custom_module',
+        module: mod,
+        matchedTrigger: matched.matchedTrigger,
+        webhookResult,
+        reply: mod.responseTemplate || `Webhook command "${mod.name}" dispatched.`,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    if (mod.actionType === 'ai_prompt' && ai && process.env.GEMINI_API_KEY) {
+      const safeModel = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'].includes(model) ? model : 'gemini-4-hydrogen';
+      try {
+        const aiResp = await ai.models.generateContent({
+          model: safeModel,
+          contents: `${mod.target ? mod.target + '\n\n' : ''}User voice command: ${cleaned}`,
+          config: {
+            systemInstruction: `You are PUYAL Modular Voice Assistant executing module "${mod.name}". Reply clearly in 1-3 spoken sentences (language: ${language}).`
+          }
+        });
+        return res.json({
+          success: true,
+          route: 'custom_module_ai',
+          model: safeModel,
+          module: mod,
+          matchedTrigger: matched.matchedTrigger,
+          reply: (aiResp.text || mod.responseTemplate || 'Module completed.').trim(),
+          timestamp: new Date().toISOString()
+        });
+      } catch (err) {
+        return res.status(err.status || 500).json({
+          success: false,
+          error: `Gemini API error (${safeModel}): ${err.message}`
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      route: 'custom_module',
+      module: mod,
+      matchedTrigger: matched.matchedTrigger,
+      reply: mod.responseTemplate || `Executed ${mod.name}.`,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  // No local module/hardware matched -> route via Gemini Voice AI Model Suite
+  const safeModel = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'].includes(model) ? model : 'gemini-4-hydrogen';
+  if (!ai || !process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      success: false,
+      error: 'No custom module matched and GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or register a local command module.'
+    });
+  }
+
+  try {
+    const moduleCatalog = (store.voice_modules || [])
+      .filter(m => m.enabled !== false)
+      .map(m => `- ${m.name} (triggers: ${(m.triggers || []).join(', ')})`)
+      .join('\n');
+    const hwCatalog = (store.hardware_devices || [])
+      .map(d => `- ${d.name} [${d.state}] (${d.protocol})`)
+      .join('\n');
+
+    const response = await ai.models.generateContent({
+      model: safeModel,
+      contents: cleaned,
+      config: {
+        systemInstruction: `You are PUYAL Modular Voice AI Assistant & Disaster Command Copilot.
+Respond concisely in 2-3 spoken-friendly sentences (language: ${language}).
+Active PUYAL custom command modules:
+${moduleCatalog || 'None'}
+Connected smart-home / hardware modules:
+${hwCatalog || 'None'}
+If the user asks how to control a hardware module or add a custom command module, give clear actionable guidance.`
+      }
+    });
+
+    return res.json({
+      success: true,
+      route: 'gemini_model_suite',
+      model: safeModel,
+      reply: (response.text || 'Command processed.').trim(),
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    console.warn('Voice Suite Gemini execution error:', err.message);
+    return res.status(err.status || 500).json({
+      success: false,
+      error: err.message || 'Gemini voice suite request failed.'
+    });
+  }
+});
+
+// Server-side Neural TTS using gemini-3.8-flash-lite-tts (unary returns complete 24kHz WAV)
+app.post('/api/voice-suite/tts', async (req, res) => {
+  const { text, voiceName = 'Kore', style = 'Clear, calm emergency voice assistant' } = req.body || {};
+  if (!text || typeof text !== 'string' || !text.trim()) {
+    return res.status(400).json({ success: false, error: 'Text is required for speech synthesis.' });
+  }
+
+  if (!ai || !process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      success: false,
+      error: 'GEMINI_API_KEY is not configured on the server for neural TTS.'
+    });
+  }
+
+  const allowedVoices = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
+  const selectedVoice = allowedVoices.includes(voiceName) ? voiceName : 'Kore';
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: text.trim().slice(0, 1000),
+              speechMetadata: { style: String(style || 'Clear, calm emergency voice assistant') }
+            }
+          ]
+        }
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: selectedVoice }
+          }
+        }
+      }
+    });
+
+    const audioPart = response?.candidates?.[0]?.content?.parts?.find(p => p.inlineData && p.inlineData.data);
+    if (!audioPart || !audioPart.inlineData?.data) {
+      return res.status(502).json({ success: false, error: 'TTS model returned no audio data.' });
+    }
+
+    return res.json({
+      success: true,
+      model: 'gemini-3.8-flash-lite-tts',
+      voiceName: selectedVoice,
+      mimeType: audioPart.inlineData.mimeType || 'audio/wav',
+      audioBase64: audioPart.inlineData.data
+    });
+  } catch (err) {
+    console.warn('Gemini 3.8 TTS error:', err.message);
+    return res.status(err.status || 500).json({
+      success: false,
+      error: err.message || 'Neural speech synthesis failed.'
+    });
+  }
+});
+
+// Modular Voice Assistant Code Generator (Python / Node.js) + Optional AI Custom Skill
+app.post('/api/voice-suite/generate-code', async (req, res) => {
+  const {
+    runtime = 'python',
+    projectName = 'puyal-voice-assistant',
+    wakeWord = 'hey puyal',
+    model = 'gemini-4-hydrogen',
+    includeHardware = true,
+    customSkillPrompt = ''
+  } = req.body || {};
+
+  const hostOrigin = `${req.protocol}://${req.get('host')}`;
+  const kit = buildModularAssistantFiles({
+    runtime,
+    projectName,
+    wakeWord,
+    model,
+    puyalServerUrl: hostOrigin,
+    modules: store.voice_modules || DEFAULT_VOICE_MODULES,
+    devices: store.hardware_devices || DEFAULT_HARDWARE_DEVICES,
+    includeHardware: Boolean(includeHardware)
+  });
+
+  // If user asked for a custom AI-synthesized skill module, generate it with gemini-4-hydrogen
+  if (customSkillPrompt && typeof customSkillPrompt === 'string' && customSkillPrompt.trim()) {
+    if (!ai || !process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: 'GEMINI_API_KEY is not configured on the server to synthesize custom AI skill code.'
+      });
+    }
+    try {
+      const langLabel = kit.runtime === 'python' ? 'Python 3 (exporting MODULE = CommandModule(...))' : 'Node.js ESM (.mjs exporting default { slug, name, triggers, async execute(utterance) {} })';
+      const prompt = `Generate a single clean, production-ready PUYAL modular voice assistant command module in ${langLabel}.
+Skill requirement: ${customSkillPrompt.trim()}
+Output ONLY valid source code with no markdown fences.`;
+      const aiResp = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt
+      });
+      const rawCode = (aiResp.text || '').replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
+      if (rawCode) {
+        const customPath = kit.runtime === 'python' ? 'modules/ai_custom_skill.py' : 'src/modules/ai_custom_skill.mjs';
+        kit.files.unshift({ path: customPath, content: rawCode + '\n' });
+      }
+    } catch (err) {
+      return res.status(err.status || 500).json({
+        success: false,
+        error: `Custom skill generation error: ${err.message}`
+      });
+    }
+  }
+
+  return res.json({
+    success: true,
+    ...kit
+  });
+});
+
+app.post('/api/voice-suite/download-kit', (req, res) => {
+  try {
+    const {
+      runtime = 'python',
+      projectName = 'puyal-voice-assistant',
+      wakeWord = 'hey puyal',
+      model = 'gemini-4-hydrogen',
+      includeHardware = true,
+      files: prebuiltFiles
+    } = req.body || {};
+
+    const hostOrigin = `${req.protocol}://${req.get('host')}`;
+    const kit = Array.isArray(prebuiltFiles) && prebuiltFiles.length > 0
+      ? { runtime, projectName, files: prebuiltFiles }
+      : buildModularAssistantFiles({
+          runtime,
+          projectName,
+          wakeWord,
+          model,
+          puyalServerUrl: hostOrigin,
+          modules: store.voice_modules || DEFAULT_VOICE_MODULES,
+          devices: store.hardware_devices || DEFAULT_HARDWARE_DEVICES,
+          includeHardware: Boolean(includeHardware)
+        });
+
+    const safeProj = String(kit.projectName || 'puyal-voice-assistant').replace(/[^a-z0-9-_]/gi, '-');
+    const zipBuf = createZipBuffer(
+      kit.files.map(f => ({ path: `${safeProj}/${f.path}`, content: String(f.content ?? '') }))
+    );
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeProj}-${kit.runtime}.zip"`);
+    res.setHeader('Content-Length', String(zipBuf.length));
+    return res.send(zipBuf);
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed to package voice kit.' });
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Smart-Home & Hardware Modules Bridge API (MQTT / Home Assistant / ESP32 / BLE)
+// ----------------------------------------------------------------------------
+app.get('/api/hardware/devices', (req, res) => {
+  res.json({
+    success: true,
+    devices: store.hardware_devices || []
+  });
+});
+
+app.post('/api/hardware/devices', (req, res) => {
+  const {
+    name,
+    protocol = 'Home Assistant / HTTP',
+    topicOrEndpoint = '',
+    webhookUrl = '',
+    serialCommandOn = 'RELAY:ON',
+    serialCommandOff = 'RELAY:OFF',
+    zone = 'Command Sector',
+    icon = '🔌',
+    voiceAliases = []
+  } = req.body || {};
+
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ success: false, error: 'Hardware device name is required.' });
+  }
+
+  const aliases = Array.isArray(voiceAliases)
+    ? voiceAliases.map(a => String(a).trim()).filter(Boolean)
+    : String(voiceAliases || '').split(',').map(a => a.trim()).filter(Boolean);
+
+  const newDevice = {
+    id: `hw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: name.trim(),
+    protocol: String(protocol || 'Home Assistant / HTTP').trim(),
+    topicOrEndpoint: String(topicOrEndpoint || `puyal/hw/${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')}`).trim(),
+    webhookUrl: String(webhookUrl || '').trim(),
+    serialCommandOn: String(serialCommandOn || 'RELAY:ON').trim(),
+    serialCommandOff: String(serialCommandOff || 'RELAY:OFF').trim(),
+    state: 'OFF',
+    zone: String(zone || 'Command Sector').trim(),
+    icon: String(icon || '🔌').trim(),
+    voiceAliases: aliases.length > 0 ? aliases : [name.trim().toLowerCase()],
+    lastUpdated: new Date().toISOString()
+  };
+
+  store.hardware_devices = [newDevice, ...(store.hardware_devices || [])];
+  saveStore(store);
+  broadcast('HARDWARE_STATE_UPDATED', { action: 'created', device: newDevice });
+  res.status(201).json({ success: true, device: newDevice });
+});
+
+app.post('/api/hardware/devices/:id/command', async (req, res) => {
+  const id = String(req.params.id);
+  const device = (store.hardware_devices || []).find(d => String(d.id) === id);
+  if (!device) {
+    return res.status(404).json({ success: false, error: 'Hardware module not found.' });
+  }
+  const { state = 'TOGGLE', commandText = '', source = 'dashboard' } = req.body || {};
+  const resolvedState = commandText ? detectDesiredPowerState(commandText) : state;
+  const result = await executeHardwareStateChange(device, resolvedState, source);
+  res.json({ success: true, ...result });
+});
+
+app.delete('/api/hardware/devices/:id', (req, res) => {
+  const id = String(req.params.id);
+  const before = (store.hardware_devices || []).length;
+  store.hardware_devices = (store.hardware_devices || []).filter(d => String(d.id) !== id);
+  if (store.hardware_devices.length === before) {
+    return res.status(404).json({ success: false, error: 'Hardware module not found.' });
+  }
+  saveStore(store);
+  broadcast('HARDWARE_STATE_UPDATED', { action: 'deleted', id });
+  res.json({ success: true, deletedId: id });
 });
 
 app.get('/', (req, res) => {
