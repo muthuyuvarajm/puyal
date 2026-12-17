@@ -4,7 +4,7 @@
 // instantaneously with or without network (website + installed standalone PWA)
 // ============================================================================
 
-const CACHE_VERSION = 'v19';
+const CACHE_VERSION = 'v20';
 const STATIC_CACHE = `puyal-static-${CACHE_VERSION}`;
 const API_CACHE = `puyal-api-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `puyal-runtime-${CACHE_VERSION}`;

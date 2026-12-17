@@ -1,41 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="PUYAL Icon">
   <defs>
-    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ef4444" />
-      <stop offset="50%" stop-color="#dc2626" />
-      <stop offset="100%" stop-color="#991b1b" />
+    <radialGradient id="puyalFavBg" cx="35%" cy="28%" r="78%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="60%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#060b16" />
+    </radialGradient>
+    <linearGradient id="favCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#0284c7" />
     </linearGradient>
-    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fef08a" />
-      <stop offset="50%" stop-color="#f59e0b" />
-      <stop offset="100%" stop-color="#d97706" />
+    <linearGradient id="favRed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f87171" />
+      <stop offset="50%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#b91c1c" />
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="2.5" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
   </defs>
 
-  <!-- Dark Command Background with Rounded Corners -->
-  <rect x="4" y="4" width="120" height="120" rx="30" fill="#0f172a" />
-  <rect x="7" y="7" width="114" height="114" rx="27" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" opacity="0.85" />
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#puyalFavBg)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="3" />
 
-  <!-- Emergency Response Shield -->
-  <path d="M 64 18 C 88 18 102 24 104 38 C 104 74 84 98 64 108 C 44 98 24 74 24 38 C 26 24 40 18 64 18 Z"
-        fill="url(#shieldGrad)" stroke="#ffffff" stroke-width="2" />
+  <!-- Bold Cyclone Blades for small favicon legibility -->
+  <path d="M 101 44 C 92 22 68 15 46 22 C 27 29 17 48 20 67 C 26 50 40 37 58 35 C 74 33 88 40 96 52 Z"
+        fill="url(#favCyan)" />
+  <path d="M 27 84 C 36 106 60 113 82 106 C 101 99 111 80 108 61 C 102 78 88 91 70 93 C 54 95 40 88 32 76 Z"
+        fill="url(#favCyan)" />
 
-  <!-- Inner Golden Trim -->
-  <path d="M 64 24 C 84 24 96 29 98 41 C 98 71 80 92 64 101 C 48 92 30 71 30 41 C 32 29 44 24 64 24 Z"
-        fill="none" stroke="url(#goldGrad)" stroke-width="2" opacity="0.8" />
-
-  <!-- Radar / Siren Rings -->
-  <circle cx="64" cy="64" r="54" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.65" />
-
-  <!-- Lightning Bolt Rescue Star -->
-  <path d="M 68 32 L 46 62 L 62 62 L 58 90 L 82 56 L 68 56 Z"
-        fill="#ffffff" stroke="#fef08a" stroke-width="1.5" filter="url(#glow)" />
-
-  <!-- SOS Emergency Label -->
-  <rect x="40" y="96" width="48" height="20" rx="6" fill="#dc2626" stroke="#ffffff" stroke-width="1.5" />
-  <text x="64" y="111" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="1.5">SOS</text>
+  <!-- Inner Core -->
+  <circle cx="64" cy="64" r="24" fill="#0b1220" stroke="#7dd3fc" stroke-width="2" />
+  <circle cx="64" cy="64" r="19" fill="url(#favRed)" stroke="#ffffff" stroke-width="2" />
+  <path d="M 67.5 50.5 L 54.5 65.5 L 63.5 65.5 L 60.5 77.5 L 73.5 62.5 L 64.5 62.5 Z"
+        fill="#ffffff" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" />
 </svg>

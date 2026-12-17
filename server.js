@@ -2365,9 +2365,21 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get(['/favicon.ico', '/favicon.svg', '/logo.svg'], (req, res) => {
+app.get('/logo.svg', (req, res) => {
+  res.sendFile(path.join(puyalDir, 'logo.svg'), {
+    headers: { 'Content-Type': 'image/svg+xml' }
+  });
+});
+
+app.get('/favicon.svg', (req, res) => {
   res.sendFile(path.join(puyalDir, 'favicon.svg'), {
     headers: { 'Content-Type': 'image/svg+xml' }
+  });
+});
+
+app.get('/favicon.ico', (req, res) => {
+  res.sendFile(path.join(puyalDir, 'favicon.ico'), {
+    headers: { 'Content-Type': 'image/x-icon' }
   });
 });
 

@@ -9,7 +9,8 @@
 
   function formatMeters(acc) {
     if (acc >= 1000) {
-      return `±${(acc / 1000).toFixed(1)}km`;
+      const km = Math.round((acc / 1000) * 10) / 10;
+      return `±${km.toFixed(1)}km`;
     }
     if (acc >= 100) {
       return `±${Math.round(acc)}m`;

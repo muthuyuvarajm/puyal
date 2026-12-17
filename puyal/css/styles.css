@@ -123,6 +123,14 @@ body {
   margin-bottom: 8px;
 }
 
+.login-card .logo .brand-logo-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+}
+
 .login-card .logo .sos-tag {
   background: var(--primary);
   color: #fff;
@@ -134,9 +142,10 @@ body {
 }
 
 .login-card .logo h1 {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 800;
   color: var(--navy);
+  letter-spacing: -0.3px;
 }
 
 .login-card .login-subtitle {
@@ -315,18 +324,26 @@ body {
   margin-bottom: 12px;
 }
 
+.role-container .hero-logo .brand-logo-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  box-shadow: 0 8px 24px rgba(56, 189, 248, 0.24), 0 0 0 1px rgba(56, 189, 248, 0.22);
+}
+
 .role-container .hero-logo .sos-tag {
   background: var(--primary);
   color: #fff;
   font-weight: 800;
-  font-size: 14px;
-  padding: 6px 14px;
+  font-size: 13px;
+  padding: 5px 12px;
   border-radius: var(--radius-sm);
-  letter-spacing: 1.5px;
+  letter-spacing: 1.4px;
 }
 
 .role-container .hero-logo h1 {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
   color: #fff;
   letter-spacing: -0.5px;
@@ -416,6 +433,14 @@ body {
   gap: 10px;
 }
 
+.nav-brand .brand-logo-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
 .nav-brand .sos-tag {
   background: var(--primary);
   color: #fff;
@@ -424,6 +449,7 @@ body {
   padding: 3px 8px;
   border-radius: 4px;
   letter-spacing: 0.8px;
+  flex-shrink: 0;
 }
 
 .nav-brand h1 {
@@ -4082,6 +4108,12 @@ tr.row-critical:hover {
   --acc-fg: #cbd5e1;
   --acc-bg: rgba(148, 163, 184, 0.18);
   --acc-border: rgba(148, 163, 184, 0.38);
+}
+
+/* High-contrast slate backing when rendered on top of crimson SOS emergency banner */
+.emergency-alert-banner .gps-accuracy-badge.gps-acc-theme-dark {
+  background: rgba(15, 23, 42, 0.84);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
 }
 
 
