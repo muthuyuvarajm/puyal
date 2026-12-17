@@ -465,7 +465,7 @@
       /* Offline Alert Notification Stack (works cleanly without network) */
       .pwa-offline-alert-stack {
         position: fixed;
-        top: 68px;
+        bottom: 20px;
         left: 16px;
         z-index: 1650;
         display: flex;
@@ -473,6 +473,13 @@
         gap: 10px;
         width: min(390px, calc(100vw - 32px));
         pointer-events: none;
+      }
+      @media (max-width: 720px) {
+        .pwa-offline-alert-stack {
+          bottom: 84px;
+          left: 12px;
+          width: calc(100vw - 24px);
+        }
       }
       .pwa-offline-alert-card {
         pointer-events: auto;
@@ -1106,6 +1113,10 @@
     if (popSyncActions) {
       popSyncActions.style.display = online && totalQueued > 0 ? 'block' : 'none';
     }
+
+    if (typeof window !== 'undefined' && window.PuyalOfflineSyncBanner && typeof window.PuyalOfflineSyncBanner.renderBannerToElement === 'function') {
+      window.PuyalOfflineSyncBanner.renderBannerToElement('dashboard-offline-sync-banner', firebaseSyncStatus);
+    }
   }
 
   function applyRealtimeFirebaseSyncState(detail) {
@@ -1497,6 +1508,9 @@
   }
 
   function updateConnectivityBanner() {
+    const hasDashboardHeaderBanner = Boolean(
+      typeof document !== 'undefined' && document.getElementById('dashboard-offline-sync-banner')
+    );
     const banner = ensureOfflineBanner();
     const textEl = document.getElementById('pwa-offline-text');
     const syncBtn = document.getElementById('pwa-sync-now-btn');
@@ -1506,7 +1520,10 @@
         ? window.rapidSync.getOfflineQueueCount()
         : 0;
 
-    if (!online) {
+    if (hasDashboardHeaderBanner) {
+      banner.classList.add('hidden');
+      if (syncBtn) syncBtn.style.display = 'none';
+    } else if (!online) {
       banner.classList.remove('hidden', 'sync-ready');
       if (textEl) {
         textEl.textContent = queuedCount > 0
@@ -1578,7 +1595,7 @@
       '/manifest.webmanifest'
     ];
     try {
-      const staticCache = await caches.open('puyal-static-v20');
+      const staticCache = await caches.open('puyal-static-v21');
       await Promise.allSettled(
         criticalPages.map(async (pagePath) => {
           const hit = await staticCache.match(pagePath, { ignoreSearch: true });

@@ -4,7 +4,7 @@
 // instantaneously with or without network (website + installed standalone PWA)
 // ============================================================================
 
-const CACHE_VERSION = 'v20';
+const CACHE_VERSION = 'v21';
 const STATIC_CACHE = `puyal-static-${CACHE_VERSION}`;
 const API_CACHE = `puyal-api-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `puyal-runtime-${CACHE_VERSION}`;
@@ -26,6 +26,7 @@ const CORE_ASSETS = [
   '/js/google-maps-manager.js',
   '/js/tactical-3d-scene.js',
   '/js/leaflet-idb-cache.js',
+  '/js/offline-sync-banner.js',
   '/js/pwa-offline.js',
   '/js/qrcode.min.js',
   '/js/incident-qr.js',

@@ -634,11 +634,14 @@ class RapidSync {
                   typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue
                     ? firebase.firestore.FieldValue.serverTimestamp()
                     : new Date().toISOString();
-                await window.db.collection('incidents').add({
-                  ...cleanPayload,
-                  syncedFromOffline: true,
-                  createdAt: fbCreatedAt
-                });
+                await Promise.race([
+                  window.db.collection('incidents').add({
+                    ...cleanPayload,
+                    syncedFromOffline: true,
+                    createdAt: fbCreatedAt
+                  }),
+                  new Promise((resolve) => setTimeout(resolve, 2000))
+                ]);
               } catch (fbErr) {
                 console.warn('Offline-to-Firebase replay warning:', fbErr && fbErr.message);
               }
@@ -668,11 +671,14 @@ class RapidSync {
                   typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue
                     ? firebase.firestore.FieldValue.serverTimestamp()
                     : new Date().toISOString();
-                await window.db.collection('sos_alerts').add({
-                  ...cleanSos,
-                  syncedFromOffline: true,
-                  timestamp: fbTs
-                });
+                await Promise.race([
+                  window.db.collection('sos_alerts').add({
+                    ...cleanSos,
+                    syncedFromOffline: true,
+                    timestamp: fbTs
+                  }),
+                  new Promise((resolve) => setTimeout(resolve, 2000))
+                ]);
               } catch (fbErr) {}
             }
             syncedCount++;
